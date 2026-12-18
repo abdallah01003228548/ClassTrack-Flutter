@@ -1,0 +1,24 @@
+{
+  "flutter": {
+    "platforms": {
+      "android": {
+        "default": {
+          "projectId": "classtrack-abdallah-20231508",
+          "appId": "1:765875213837:android:49b9b0a01ce436b462e744",
+          "fileOutput": "android/app/google-services.json"
+        }
+      },
+      "dart": {
+        "lib/firebase_options.dart": {
+          "projectId": "classtrack-abdallah-20231508",
+          "configurations": {
+            "android": "1:765875213837:android:49b9b0a01ce436b462e744"
+          }
+        }
+      }
+    }
+  },
+  "firestore": {
+    "rules": "firestore.rules"
+  }
+}

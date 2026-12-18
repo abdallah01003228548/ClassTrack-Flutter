@@ -1,0 +1,432 @@
+rules_version = '2';
+
+// ClassTrack Firestore security rules.
+//
+// Trust model:
+// - Everything requires authentication; anything not matched below is
+//   denied by default.
+// - A user can only read/write their own profile document, and cannot
+//   change their role after sign-up.
+// - Teachers own their classes and sessions. Students can read a class
+//   only as members (or once enrolled), and a session only if they are
+//   in its memberIds snapshot.
+// - Join codes can be fetched one at a time (get) but never listed, so
+//   they cannot be enumerated. Joining requires an enrollment whose
+//   code matches the class, then a memberIds update that appends only
+//   the student's own uid.
+// - Attendance records are create-only and immutable, with the
+//   deterministic id {sessionId}_{uid}: one record per student per
+//   session. The server clock (request.time vs recordedAt) decides
+//   whether a submission beat the session expiry, so a tampered
+//   client clock cannot extend the two-minute window.
+service cloud.firestore {
+  match /databases/{database}/documents {
+
+    // ---------- Helpers ----------
+
+    function signedIn() {
+      return request.auth != null;
+    }
+
+    function uid() {
+      return request.auth.uid;
+    }
+
+    function isOwner(userId) {
+      return signedIn() && uid() == userId;
+    }
+
+    function userDocPath() {
+      return /databases/$(database)/documents/users/$(uid());
+    }
+
+    function isTeacher() {
+      return signedIn()
+        && exists(userDocPath())
+        && get(userDocPath()).data.role == 'teacher';
+    }
+
+    function isStringIn(value, minSize, maxSize) {
+      return value is string
+        && value.size() >= minSize
+        && value.size() <= maxSize;
+    }
+
+    function isNumberIn(value, minValue, maxValue) {
+      return (value is int || value is float)
+        && value >= minValue
+        && value <= maxValue;
+    }
+
+    function classPath(classId) {
+      return /databases/$(database)/documents/classes/$(classId);
+    }
+
+    function isClassTeacher(classId) {
+      return signedIn()
+        && exists(classPath(classId))
+        && get(classPath(classId)).data.teacherId == uid();
+    }
+
+    function isEnrolled(classId) {
+      return signedIn()
+        && exists(
+          /databases/$(database)/documents/enrollments/$(classId + '_' + uid())
+        );
+    }
+
+    function sessionPath(sessionId) {
+      return /databases/$(database)/documents/attendance_sessions/$(sessionId);
+    }
+
+    function sessionData(sessionId) {
+      return get(sessionPath(sessionId)).data;
+    }
+
+    // ---------- Field validation ----------
+
+    function validUser(data) {
+      return data.keys().hasAll(['email', 'name', 'role'])
+        && data.keys().hasOnly(
+          ['email', 'name', 'role', 'studentId', 'section', 'createdAt']
+        )
+        && isStringIn(data.email, 3, 254)
+        && isStringIn(data.name, 1, 80)
+        && data.role in ['teacher', 'student']
+        && (!('studentId' in data)
+          || data.studentId == null
+          || isStringIn(data.studentId, 1, 32))
+        && (!('section' in data)
+          || data.section == null
+          || isStringIn(data.section, 1, 32))
+        && (!('createdAt' in data) || data.createdAt is timestamp);
+    }
+
+    function validClass(data) {
+      return data.keys().hasAll([
+          'name', 'subject', 'teacherId', 'teacherName',
+          'joinCode', 'memberIds', 'createdAt'
+        ])
+        && data.keys().hasOnly([
+          'name', 'subject', 'teacherId', 'teacherName',
+          'joinCode', 'memberIds', 'createdAt'
+        ])
+        && isStringIn(data.name, 1, 120)
+        && isStringIn(data.subject, 1, 120)
+        && isStringIn(data.teacherId, 1, 128)
+        && isStringIn(data.teacherName, 1, 80)
+        && data.joinCode is string
+        && data.joinCode.size() == 6
+        && data.memberIds is list
+        && data.memberIds.size() >= 1
+        && data.memberIds.size() <= 500
+        && data.createdAt is timestamp;
+    }
+
+    function validJoinCode(data) {
+      return data.keys().hasAll(['classId', 'teacherId', 'createdAt'])
+        && data.keys().hasOnly(['classId', 'teacherId', 'createdAt'])
+        && isStringIn(data.classId, 1, 128)
+        && isStringIn(data.teacherId, 1, 128)
+        && data.createdAt is timestamp;
+    }
+
+    function validEnrollment(data) {
+      return data.keys().hasAll(
+          ['classId', 'studentId', 'studentName', 'joinCode', 'joinedAt']
+        )
+        && data.keys().hasOnly(
+          ['classId', 'studentId', 'studentName', 'joinCode', 'joinedAt']
+        )
+        && isStringIn(data.classId, 1, 128)
+        && isStringIn(data.studentId, 1, 128)
+        && isStringIn(data.studentName, 1, 80)
+        && data.joinCode is string
+        && data.joinCode.size() == 6
+        && data.joinedAt is timestamp;
+    }
+
+    function validQuestion(question) {
+      return question is map
+        && question.size() == 3
+        && question.prompt is string
+        && question.prompt.size() > 0
+        && question.options is list
+        && question.options.size() == 4
+        && question.options[0] is string
+        && question.options[1] is string
+        && question.options[2] is string
+        && question.options[3] is string
+        && question.correctIndex is int
+        && question.correctIndex >= 0
+        && question.correctIndex <= 3;
+    }
+
+    function validQuestions(questions) {
+      return questions is list
+        && questions.size() == 5
+        && validQuestion(questions[0])
+        && validQuestion(questions[1])
+        && validQuestion(questions[2])
+        && validQuestion(questions[3])
+        && validQuestion(questions[4]);
+    }
+
+    function validQuizTemplate(data) {
+      return data.size() == 2
+        && data.keys().hasAll(['questions', 'updatedAt'])
+        && validQuestions(data.questions)
+        && data.updatedAt is timestamp;
+    }
+
+    function validSession(data) {
+      return data.size() == 13
+        && data.classId is string
+        && data.className is string
+        && data.teacherId is string
+        && data.mode in ['punchIn', 'quiz']
+        && data.radiusMeters >= 5 && data.radiusMeters <= 200
+        && data.teacherLat >= -90 && data.teacherLat <= 90
+        && data.teacherLng >= -180 && data.teacherLng <= 180
+        && data.startTime is timestamp
+        && data.expiryTime is timestamp
+        && data.isOpen is bool
+        && data.memberIds is list
+        && data.memberIds.size() >= 1
+        && data.memberIds.size() <= 500
+        && data.createdAt is timestamp
+        // Quiz sessions carry exactly five valid questions;
+        // punch-in sessions carry none.
+        && (data.mode == 'quiz'
+          ? validQuestions(data.questions)
+          : data.questions is list && data.questions.size() == 0);
+    }
+
+    function canCreateSession(data) {
+      let clsPath = classPath(data.classId);
+      let cls = get(clsPath).data;
+      return isTeacher()
+        && validSession(data)
+        && data.teacherId == uid()
+        && data.isOpen == true
+        && data.createdAt == request.time
+        && exists(clsPath)
+        && cls.teacherId == uid()
+        && data.className == cls.name
+        && data.memberIds == cls.memberIds
+        // Two-minute window (three minutes is the hard ceiling).
+        && data.expiryTime > data.startTime
+        && data.expiryTime <= data.startTime + duration.value(3, 'm');
+    }
+
+    function validRecord(data) {
+      return data.keys().hasAll([
+          'sessionId', 'classId', 'teacherId', 'studentId', 'studentName',
+          'studentCode', 'status', 'distanceMeters', 'lat', 'lng',
+          'recordedAt', 'quizScore'
+        ])
+        && data.keys().hasOnly([
+          'sessionId', 'classId', 'teacherId', 'studentId', 'studentName',
+          'studentCode', 'status', 'distanceMeters', 'lat', 'lng',
+          'recordedAt', 'quizScore'
+        ])
+        && isStringIn(data.sessionId, 1, 128)
+        && isStringIn(data.classId, 1, 128)
+        && isStringIn(data.teacherId, 1, 128)
+        && isStringIn(data.studentId, 1, 128)
+        && isStringIn(data.studentName, 1, 80)
+        && (data.studentCode == null
+          || isStringIn(data.studentCode, 1, 32))
+        && data.status in ['present', 'rejected']
+        && isNumberIn(data.distanceMeters, 0, 100000)
+        && isNumberIn(data.lat, -90, 90)
+        && isNumberIn(data.lng, -180, 180)
+        && data.recordedAt is timestamp
+        && (data.quizScore == null
+          || (data.quizScore is int
+            && data.quizScore >= 0
+            && data.quizScore <= 5));
+    }
+
+    // ---------- Users ----------
+
+    match /users/{userId} {
+      allow get: if isOwner(userId);
+      allow list: if false;
+      allow create: if isOwner(userId)
+        && validUser(request.resource.data)
+        && request.resource.data.createdAt == request.time;
+      // Own profile only, and the role chosen at sign-up is final.
+      allow update: if isOwner(userId)
+        && validUser(request.resource.data)
+        && request.resource.data.role == resource.data.role;
+      allow delete: if false;
+    }
+
+    // ---------- Classes and quiz templates ----------
+
+    match /classes/{classId} {
+      // Members and the owning teacher can read the class. A student
+      // who has just enrolled (but whose memberIds update is still in
+      // flight) can read it too.
+      allow get: if signedIn()
+        && (resource.data.teacherId == uid()
+          || uid() in resource.data.memberIds
+          || isEnrolled(classId));
+      allow list: if signedIn()
+        && (resource.data.teacherId == uid()
+          || uid() in resource.data.memberIds);
+
+      allow create: if isTeacher()
+        && validClass(request.resource.data)
+        && request.resource.data.teacherId == uid()
+        && request.resource.data.memberIds == [uid()]
+        && request.resource.data.createdAt == request.time;
+
+      allow update: if signedIn()
+        && validClass(request.resource.data)
+        && (
+          // Owning teacher may edit the class (e.g. rotate the join
+          // code after a collision), but ownership/creation are fixed.
+          (resource.data.teacherId == uid()
+            && request.resource.data.teacherId == resource.data.teacherId
+            && request.resource.data.createdAt == resource.data.createdAt)
+          ||
+          // Student join: enrolled with a valid code, and the update
+          // appends exactly their own uid to memberIds, nothing else.
+          (isEnrolled(classId)
+            && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(['memberIds'])
+            && request.resource.data.memberIds.size()
+              == resource.data.memberIds.size() + 1
+            && request.resource.data.memberIds.hasAll(resource.data.memberIds)
+            && uid() in request.resource.data.memberIds
+            && !(uid() in resource.data.memberIds))
+        );
+
+      // Owner may delete (also used to clean up a class whose join
+      // code could not be registered).
+      allow delete: if signedIn() && resource.data.teacherId == uid();
+
+      match /quiz_templates/{templateId} {
+        allow get, list: if isClassTeacher(classId);
+        allow create, update: if isClassTeacher(classId)
+          && templateId == 'default'
+          && validQuizTemplate(request.resource.data)
+          && request.resource.data.updatedAt == request.time;
+        allow delete: if isClassTeacher(classId);
+      }
+    }
+
+    // ---------- Join codes (get-only, never listable) ----------
+
+    match /join_codes/{code} {
+      allow get: if signedIn();
+      allow list: if false;
+      allow create: if isTeacher()
+        && code.size() == 6
+        && validJoinCode(request.resource.data)
+        && request.resource.data.teacherId == uid()
+        && request.resource.data.createdAt == request.time
+        && isClassTeacher(request.resource.data.classId)
+        && get(classPath(request.resource.data.classId)).data.joinCode == code;
+      allow update: if signedIn()
+        && resource.data.teacherId == uid()
+        && validJoinCode(request.resource.data)
+        && request.resource.data.teacherId == resource.data.teacherId
+        && request.resource.data.classId == resource.data.classId;
+      allow delete: if signedIn() && resource.data.teacherId == uid();
+    }
+
+    // ---------- Enrollments ----------
+
+    match /enrollments/{enrollmentId} {
+      // resource == null lets a student check whether their own
+      // enrollment exists yet; it exposes no document data.
+      allow get: if signedIn()
+        && (resource == null
+          || resource.data.studentId == uid()
+          || isClassTeacher(resource.data.classId));
+      allow list: if signedIn()
+        && (resource.data.studentId == uid()
+          || isClassTeacher(resource.data.classId));
+      allow create: if signedIn()
+        && validEnrollment(request.resource.data)
+        && request.resource.data.studentId == uid()
+        && enrollmentId
+          == request.resource.data.classId + '_' + uid()
+        && request.resource.data.joinedAt == request.time
+        // The join code must exist and belong to this class.
+        && exists(
+          /databases/$(database)/documents/join_codes/$(request.resource.data.joinCode)
+        )
+        && get(
+          /databases/$(database)/documents/join_codes/$(request.resource.data.joinCode)
+        ).data.classId == request.resource.data.classId;
+      allow update, delete: if false;
+    }
+
+    // ---------- Attendance sessions ----------
+
+    match /attendance_sessions/{sessionId} {
+      allow get, list: if signedIn()
+        && (resource.data.teacherId == uid()
+          || uid() in resource.data.memberIds);
+
+      allow create: if canCreateSession(request.resource.data);
+
+      // The owning teacher may only close the session; every other
+      // field is frozen once the session starts.
+      allow update: if signedIn()
+        && resource.data.teacherId == uid()
+        && request.resource.data.diff(resource.data)
+          .affectedKeys().hasOnly(['isOpen'])
+        && request.resource.data.isOpen == false;
+      allow delete: if false;
+    }
+
+    // ---------- Attendance records (create-only, immutable) ----------
+
+    match /attendance_records/{recordId} {
+      // resource == null lets a student check whether they already
+      // have a record for a session; it exposes no document data.
+      allow get: if signedIn()
+        && (resource == null
+          || resource.data.studentId == uid()
+          || resource.data.teacherId == uid());
+      allow list: if signedIn()
+        && (resource.data.studentId == uid()
+          || resource.data.teacherId == uid());
+
+      allow create: if signedIn()
+        && validRecord(request.resource.data)
+        && request.resource.data.studentId == uid()
+        // One record per student per session.
+        && recordId == request.resource.data.sessionId + '_' + uid()
+        // Server timestamp: the server clock, not the phone's,
+        // decides whether the submission was in time.
+        && request.resource.data.recordedAt == request.time
+        && exists(sessionPath(request.resource.data.sessionId))
+        && sessionData(request.resource.data.sessionId).isOpen == true
+        && request.time
+          < sessionData(request.resource.data.sessionId).expiryTime
+        && uid() in sessionData(request.resource.data.sessionId).memberIds
+        && request.resource.data.classId
+          == sessionData(request.resource.data.sessionId).classId
+        && request.resource.data.teacherId
+          == sessionData(request.resource.data.sessionId).teacherId
+        // Quiz sessions require a score; punch-in records have none.
+        && (sessionData(request.resource.data.sessionId).mode == 'quiz'
+          ? request.resource.data.quizScore is int
+          : request.resource.data.quizScore == null);
+
+      allow update, delete: if false;
+    }
+
+    // ---------- Default deny ----------
+
+    match /{document=**} {
+      allow read, write: if false;
+    }
+  }
+}

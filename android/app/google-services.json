@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "765875213837",
+    "project_id": "classtrack-abdallah-20231508",
+    "storage_bucket": "classtrack-abdallah-20231508.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:765875213837:android:49b9b0a01ce436b462e744",
+        "android_client_info": {
+          "package_name": "com.abdallah.classtrack"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyA9yJp0OjJD3WrvAe82Cqa7tdJJUN7ZFwk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}
