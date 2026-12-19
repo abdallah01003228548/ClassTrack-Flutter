@@ -48,13 +48,13 @@ class CreateClassForm extends StatelessWidget {
             controller: subjectController,
             textCapitalization: TextCapitalization.words,
             decoration: const InputDecoration(
-              labelText: 'Subject / section',
-              hintText: 'Section 3',
+              labelText: 'Semester / section',
+              hintText: 'Spring 2026 · Section 3',
               prefixIcon: Icon(Icons.subject_outlined),
             ),
             validator: (String? value) =>
                 (value == null || value.trim().isEmpty)
-                    ? 'Enter the subject or section'
+                    ? 'Enter the semester or section'
                     : null,
           ),
           const SizedBox(height: 16),

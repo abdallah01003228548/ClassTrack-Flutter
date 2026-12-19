@@ -13,8 +13,10 @@
 import 'package:classtrack/core/error/app_exception.dart';
 import 'package:classtrack/feature/attendance/data/model/attendance_record_dto.dart';
 import 'package:classtrack/feature/attendance/data/model/attendance_session_dto.dart';
+import 'package:classtrack/feature/attendance/presentation/view/screens/class_history_report_screen.dart';
 import 'package:classtrack/feature/attendance/presentation/view/screens/live_dashboard_screen.dart';
 import 'package:classtrack/feature/attendance/presentation/view/screens/start_session_screen.dart';
+import 'package:classtrack/feature/attendance/presentation/view/screens/student_history_screen.dart';
 import 'package:classtrack/feature/attendance/presentation/view/widget/session_setup_cards.dart';
 import 'package:classtrack/feature/classes/presentation/view/screens/create_class_screen.dart';
 import 'package:classtrack/feature/classes/presentation/view/screens/student_classes_screen.dart';
@@ -403,8 +405,8 @@ void main() {
       'Algorithms 101',
     );
     await tester.enterText(
-      find.widgetWithText(TextFormField, 'Subject / section'),
-      'CS',
+      find.widgetWithText(TextFormField, 'Semester / section'),
+      'Spring 2026',
     );
     await tester.tap(find.widgetWithText(FilledButton, 'Create class'));
     await tester.pumpAndSettle();
@@ -430,6 +432,11 @@ void main() {
       ),
     );
     await tester.pump();
+
+    // Verify radius slider allows down to 2 m.
+    final slider = tester.widget<Slider>(find.byType(Slider));
+    expect(slider.min, 2);
+    expect(find.text('2 m'), findsOneWidget);
 
     // Switch to Mode 2 (quiz).
     await tester.tap(find.text('Mode 2'));
@@ -569,6 +576,50 @@ void main() {
 
     expect(classes.lastJoinCode, 'CT7K2P');
     expect(classes.studentClasses, hasLength(1));
+
+    await unmount(tester);
+  });
+
+  testWidgets('history and reports screens render teacher and student records',
+      (tester) async {
+    useTallSurface(tester);
+    final classRoom = makeClassRoom();
+    final session = makeSession();
+    final sessions = FakeSessionRepository(
+      activeSession: session,
+      records: [
+        makeRecord(
+          sessionId: session.id,
+          studentId: 'student-1',
+          status: AttendanceStatus.present,
+          quizScore: 4,
+        ),
+      ],
+    );
+
+    await tester.pumpWidget(
+      wrapWithFakes(
+        ClassHistoryReportScreen(classRoom: classRoom),
+        sessionRepository: sessions,
+      ),
+    );
+    await tester.pump();
+    await tester.pump();
+
+    expect(find.text('Session history'), findsOneWidget);
+    expect(find.text('Mode 1 · Location punch-in'), findsOneWidget);
+    expect(find.text('Student summary'), findsOneWidget);
+
+    await tester.pumpWidget(
+      wrapWithFakes(
+        StudentHistoryScreen(student: makeStudent()),
+        sessionRepository: sessions,
+      ),
+    );
+    await tester.pump();
+
+    expect(find.text('My attendance'), findsOneWidget);
+    expect(find.text('Present'), findsOneWidget);
 
     await unmount(tester);
   });

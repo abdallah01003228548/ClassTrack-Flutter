@@ -93,7 +93,7 @@ class QuizTemplateStatusCard extends StatelessWidget {
   }
 }
 
-/// Slider section for selecting the allowed attendance radius (10–100 m).
+/// Slider section for selecting the allowed attendance radius (2–100 m).
 class SessionRadiusSelector extends StatelessWidget {
   const SessionRadiusSelector({
     super.key,
@@ -125,16 +125,16 @@ class SessionRadiusSelector extends StatelessWidget {
         ),
         Slider(
           value: radiusMeters,
-          min: 10,
+          min: 2,
           max: 100,
-          divisions: 18,
+          divisions: 98,
           label: '${radiusMeters.round()} m',
           onChanged: onChanged,
         ),
         const Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: <Widget>[
-            Text('10 m', style: TextStyle(color: AppColors.muted)),
+            Text('2 m', style: TextStyle(color: AppColors.muted)),
             Text('100 m', style: TextStyle(color: AppColors.muted)),
           ],
         ),

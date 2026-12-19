@@ -306,6 +306,15 @@ class FakeClassRepository implements ClassRepository {
     studentClasses.add(joined);
     return joined;
   }
+
+  @override
+  Future<Map<String, String>> fetchStudentNamesForClass(String classId) async {
+    return const <String, String>{
+      'student-1': 'Test Student',
+      'student-2': 'Student Two',
+      'student-3': 'Student Three',
+    };
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -438,7 +447,10 @@ class FakeSessionRepository implements SessionRepository {
     required GeoPointData location,
     required double distanceMeters,
     required AttendanceStatus status,
+    bool? locationVerified,
+    bool? quizSubmitted,
     int? quizScore,
+    List<int>? quizAnswers,
   }) async {
     final record = AttendanceRecord(
       id: '${session.id}_${student.uid}',
@@ -453,7 +465,11 @@ class FakeSessionRepository implements SessionRepository {
       lat: location.lat,
       lng: location.lng,
       recordedAt: _clock(),
+      locationVerified:
+          locationVerified ?? (status == AttendanceStatus.present),
+      quizSubmitted: quizSubmitted ?? (session.mode == SessionMode.quiz),
       quizScore: quizScore,
+      quizAnswers: quizAnswers,
     );
     records.add(record);
     existingRecord = record;
@@ -466,6 +482,65 @@ class FakeSessionRepository implements SessionRepository {
     required String teacherId,
   }) {
     return Stream<List<AttendanceRecord>>.value(records);
+  }
+
+  @override
+  Stream<List<AttendanceSession>> watchClassSessions({
+    required String classId,
+    required String teacherId,
+  }) {
+    final session = activeSession;
+    return Stream<List<AttendanceSession>>.value(
+      session == null ? const <AttendanceSession>[] : <AttendanceSession>[session],
+    );
+  }
+
+  @override
+  Future<List<AttendanceRecord>> loadRecordsForClass({
+    required String classId,
+    required String teacherId,
+  }) async {
+    return List<AttendanceRecord>.of(records);
+  }
+
+  @override
+  Stream<List<AttendanceRecord>> watchStudentRecords(String studentId) {
+    return Stream<List<AttendanceRecord>>.value(
+      records.where((r) => r.studentId == studentId).toList(),
+    );
+  }
+
+  @override
+  Future<int> recordAbsentStudents({
+    required AttendanceSession session,
+    required Map<String, String> studentNames,
+    required Iterable<String> recordedStudentIds,
+  }) async {
+    final recorded = recordedStudentIds.toSet();
+    int created = 0;
+    for (final studentId in session.memberIds) {
+      if (studentId == session.teacherId || recorded.contains(studentId)) {
+        continue;
+      }
+      final record = AttendanceRecord(
+        id: '${session.id}_$studentId',
+        sessionId: session.id,
+        classId: session.classId,
+        teacherId: session.teacherId,
+        studentId: studentId,
+        studentName: studentNames[studentId] ?? studentId,
+        status: AttendanceStatus.absent,
+        distanceMeters: 0,
+        lat: session.teacherLat,
+        lng: session.teacherLng,
+        recordedAt: _clock(),
+        locationVerified: false,
+        quizSubmitted: false,
+      );
+      records.add(record);
+      created++;
+    }
+    return created;
   }
 }
 

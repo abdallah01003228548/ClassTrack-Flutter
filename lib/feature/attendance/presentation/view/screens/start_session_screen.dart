@@ -2,6 +2,7 @@ import 'package:classtrack/core/theme/app_theme.dart';
 import 'package:classtrack/core/widget/app_primary_button.dart';
 import 'package:classtrack/core/widget/state_card.dart';
 import 'package:classtrack/feature/attendance/data/model/attendance_session_dto.dart';
+import 'package:classtrack/feature/attendance/presentation/view/screens/class_history_report_screen.dart';
 import 'package:classtrack/feature/attendance/presentation/view/screens/live_dashboard_screen.dart';
 import 'package:classtrack/feature/attendance/presentation/view/widget/session_mode_selector.dart';
 import 'package:classtrack/feature/attendance/presentation/view/widget/session_setup_cards.dart';
@@ -32,12 +33,17 @@ class _StartSessionScreenState extends State<StartSessionScreen> {
   SessionMode _mode = SessionMode.punchIn;
   double _radiusMeters = 25;
   List<QuizQuestion> _questions = const <QuizQuestion>[];
+  late Stream<List<AttendanceSession>> _sessionsStream;
   bool _loadingQuiz = true;
   String? _error;
 
   @override
   void initState() {
     super.initState();
+    _sessionsStream = context.read<TeacherViewModel>().classSessionsFor(
+          classId: widget.classRoom.id,
+          teacherId: widget.teacher.uid,
+        );
     _loadQuiz();
   }
 
@@ -92,11 +98,51 @@ class _StartSessionScreenState extends State<StartSessionScreen> {
   Widget build(BuildContext context) {
     final isBusy = context.watch<TeacherViewModel>().isBusy;
     return Scaffold(
-      appBar: AppBar(title: const Text('Start session')),
+      appBar: AppBar(
+        title: const Text('Start session'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'History & reports',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) =>
+                    ClassHistoryReportScreen(classRoom: widget.classRoom),
+              ),
+            ),
+            icon: const Icon(Icons.assessment_outlined),
+          ),
+        ],
+      ),
       body: ListView(
         padding: const EdgeInsets.all(20),
         children: <Widget>[
           SessionClassHeaderCard(classRoom: widget.classRoom),
+          StreamBuilder<List<AttendanceSession>>(
+            stream: _sessionsStream,
+            builder: (_, AsyncSnapshot<List<AttendanceSession>> snap) {
+              final sessions = snap.data ?? const <AttendanceSession>[];
+              final active = sessions.where(
+                (AttendanceSession s) => s.isActiveAt(DateTime.now()),
+              );
+              if (active.isEmpty) return const SizedBox.shrink();
+              final current = active.first;
+              return Padding(
+                padding: const EdgeInsets.only(top: 16),
+                child: StateCard(
+                  icon: Icons.sensors,
+                  title: 'Session active right now',
+                  message: 'Return to the live attendance dashboard anytime.',
+                  actionLabel: 'Open Live Dashboard',
+                  onAction: () => Navigator.of(context).push<void>(
+                    MaterialPageRoute<void>(
+                      builder: (_) => LiveDashboardScreen(session: current),
+                    ),
+                  ),
+                  color: AppColors.success,
+                ),
+              );
+            },
+          ),
           const SizedBox(height: 20),
           const Text(
             'Attendance mode',

@@ -54,9 +54,9 @@ class FirebaseSessionRepository implements SessionRepository {
     required GeoPointData teacherLocation,
     List<QuizQuestion> questions = const <QuizQuestion>[],
   }) async {
-    if (radiusMeters < 5 || radiusMeters > 200) {
+    if (radiusMeters < 2 || radiusMeters > 200) {
       throw const AppException(
-        'Choose an attendance radius between 5 and 200 metres.',
+        'Choose an attendance radius between 2 and 200 metres.',
       );
     }
     if (mode == SessionMode.quiz && questions.length != quizQuestionCount) {
@@ -66,33 +66,50 @@ class FirebaseSessionRepository implements SessionRepository {
     }
 
     final DateTime startTime = DateTime.now();
-    final DocumentReference<Map<String, dynamic>> ref = _sessions.doc();
-    final AttendanceSession session = AttendanceSession(
-      id: ref.id,
-      classId: classRoom.id,
-      className: classRoom.name,
-      teacherId: teacher.uid,
-      mode: mode,
-      radiusMeters: radiusMeters,
-      teacherLat: teacherLocation.lat,
-      teacherLng: teacherLocation.lng,
-      startTime: startTime,
-      // The attendance window is exactly two minutes; the security
-      // rules reject sessions longer than three minutes.
-      expiryTime: startTime.add(const Duration(minutes: 2)),
-      isOpen: true,
-      questions: mode == SessionMode.quiz ? questions : const <QuizQuestion>[],
-      // Snapshot the members: students who join the class later are
-      // not part of this session.
-      memberIds: List<String>.of(classRoom.memberIds),
-    );
-
     try {
+      // Re-read the class document so students who joined after
+      // StartSessionScreen opened are included in the member snapshot.
+      final DocumentSnapshot<Map<String, dynamic>> classSnap =
+          await _firestore.collection('classes').doc(classRoom.id).get();
+      final Map<String, dynamic>? classData = classSnap.data();
+      if (!classSnap.exists || classData == null) {
+        throw const AppException('This class no longer exists.');
+      }
+      final String freshClassName =
+          (classData['name'] as String?) ?? classRoom.name;
+      final Object? rawMembers = classData['memberIds'];
+      final List<String> freshMemberIds = rawMembers is List
+          ? rawMembers.whereType<String>().toList()
+          : List<String>.of(classRoom.memberIds);
+
+      final DocumentReference<Map<String, dynamic>> ref = _sessions.doc();
+      final AttendanceSession session = AttendanceSession(
+        id: ref.id,
+        classId: classRoom.id,
+        className: freshClassName,
+        teacherId: teacher.uid,
+        mode: mode,
+        radiusMeters: radiusMeters,
+        teacherLat: teacherLocation.lat,
+        teacherLng: teacherLocation.lng,
+        startTime: startTime,
+        // The attendance window is exactly two minutes; the security
+        // rules reject sessions longer than three minutes.
+        expiryTime: startTime.add(const Duration(minutes: 2)),
+        isOpen: true,
+        questions: mode == SessionMode.quiz ? questions : const <QuizQuestion>[],
+        // Snapshot the members: students who join the class later are
+        // not part of this session.
+        memberIds: freshMemberIds,
+      );
+
       await ref.set(<String, dynamic>{
         ...session.toMap(),
         'createdAt': FieldValue.serverTimestamp(),
       });
       return session;
+    } on AppException {
+      rethrow;
     } on FirebaseException catch (error) {
       throw AppException(_message(error));
     }
@@ -108,7 +125,7 @@ class FirebaseSessionRepository implements SessionRepository {
     // guarantees the newest session wins if a teacher starts two.
     return _sessions
         .where('classId', isEqualTo: classId)
-        .where('isOpen', isEqualTo: true)
+        .where('status', isEqualTo: 'active')
         .where('memberIds', arrayContains: studentId)
         .snapshots()
         .map((QuerySnapshot<Map<String, dynamic>> snapshot) {
@@ -155,7 +172,9 @@ class FirebaseSessionRepository implements SessionRepository {
   @override
   Future<void> endSession(String sessionId) async {
     try {
-      await _sessions.doc(sessionId).update(<String, dynamic>{'isOpen': false});
+      await _sessions.doc(sessionId).update(<String, dynamic>{
+        'status': 'closed',
+      });
     } on FirebaseException catch (error) {
       throw AppException(
         error.code == 'not-found'
@@ -243,7 +262,10 @@ class FirebaseSessionRepository implements SessionRepository {
     required GeoPointData location,
     required double distanceMeters,
     required AttendanceStatus status,
+    bool? locationVerified,
+    bool? quizSubmitted,
     int? quizScore,
+    List<int>? quizAnswers,
   }) async {
     // Deterministic id: one record per student per session, enforced
     // by create-only security rules.
@@ -263,7 +285,11 @@ class FirebaseSessionRepository implements SessionRepository {
       // Local estimate for immediate display; the stored value is the
       // server timestamp written below.
       recordedAt: DateTime.now(),
+      locationVerified:
+          locationVerified ?? (status == AttendanceStatus.present),
+      quizSubmitted: quizSubmitted ?? (session.mode == SessionMode.quiz),
       quizScore: quizScore,
+      quizAnswers: quizAnswers,
     );
 
     try {
@@ -312,6 +338,133 @@ class FirebaseSessionRepository implements SessionRepository {
     }).handleError((Object error, StackTrace stackTrace) {
       throw AppException(_message(error));
     });
+  }
+
+  @override
+  Stream<List<AttendanceSession>> watchClassSessions({
+    required String classId,
+    required String teacherId,
+  }) {
+    return _sessions
+        .where('classId', isEqualTo: classId)
+        .where('teacherId', isEqualTo: teacherId)
+        .snapshots()
+        .map((QuerySnapshot<Map<String, dynamic>> snapshot) {
+      final List<AttendanceSession> sessions = snapshot.docs
+          .map(
+            (QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+                AttendanceSession.fromMap(doc.id, doc.data()),
+          )
+          .toList()
+        ..sort(
+          (AttendanceSession a, AttendanceSession b) =>
+              b.startTime.compareTo(a.startTime),
+        );
+      return sessions;
+    }).handleError((Object error, StackTrace stackTrace) {
+      throw AppException(_message(error));
+    });
+  }
+
+  @override
+  Future<List<AttendanceRecord>> loadRecordsForClass({
+    required String classId,
+    required String teacherId,
+  }) async {
+    try {
+      final QuerySnapshot<Map<String, dynamic>> snapshot = await _records
+          .where('classId', isEqualTo: classId)
+          .where('teacherId', isEqualTo: teacherId)
+          .get();
+      final List<AttendanceRecord> records = snapshot.docs
+          .map(
+            (QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+                AttendanceRecord.fromMap(doc.id, doc.data()),
+          )
+          .toList()
+        ..sort(
+          (AttendanceRecord a, AttendanceRecord b) =>
+              b.recordedAt.compareTo(a.recordedAt),
+        );
+      return records;
+    } on FirebaseException catch (error) {
+      throw AppException(_message(error));
+    }
+  }
+
+  @override
+  Stream<List<AttendanceRecord>> watchStudentRecords(String studentId) {
+    return _records
+        .where('studentId', isEqualTo: studentId)
+        .snapshots()
+        .map((QuerySnapshot<Map<String, dynamic>> snapshot) {
+      final List<AttendanceRecord> records = snapshot.docs
+          .map(
+            (QueryDocumentSnapshot<Map<String, dynamic>> doc) =>
+                AttendanceRecord.fromMap(doc.id, doc.data()),
+          )
+          .toList()
+        ..sort(
+          (AttendanceRecord a, AttendanceRecord b) =>
+              b.recordedAt.compareTo(a.recordedAt),
+        );
+      return records;
+    }).handleError((Object error, StackTrace stackTrace) {
+      throw AppException(_message(error));
+    });
+  }
+
+  @override
+  Future<int> recordAbsentStudents({
+    required AttendanceSession session,
+    required Map<String, String> studentNames,
+    required Iterable<String> recordedStudentIds,
+  }) async {
+    final Set<String> recorded = recordedStudentIds.toSet();
+    final List<String> missingStudentIds = session.memberIds
+        .where(
+          (String id) => id != session.teacherId && !recorded.contains(id),
+        )
+        .toSet()
+        .toList();
+    if (missingStudentIds.isEmpty) {
+      return 0;
+    }
+    int created = 0;
+    try {
+      for (final String studentId in missingStudentIds) {
+        final String recordId = '${session.id}_$studentId';
+        final DocumentReference<Map<String, dynamic>> ref =
+            _records.doc(recordId);
+        final DocumentSnapshot<Map<String, dynamic>> existing = await ref.get();
+        if (existing.exists) {
+          continue;
+        }
+        final AttendanceRecord absentRecord = AttendanceRecord(
+          id: recordId,
+          sessionId: session.id,
+          classId: session.classId,
+          teacherId: session.teacherId,
+          studentId: studentId,
+          studentName: studentNames[studentId] ?? 'Student ($studentId)',
+          status: AttendanceStatus.absent,
+          distanceMeters: 0,
+          lat: session.teacherLat,
+          lng: session.teacherLng,
+          recordedAt: DateTime.now(),
+          locationVerified: false,
+          quizSubmitted: false,
+        );
+        await ref.set(<String, dynamic>{
+          ...absentRecord.toMap(),
+          'recordedAt': FieldValue.serverTimestamp(),
+        });
+        created++;
+      }
+      return created;
+    } on FirebaseException catch (error) {
+      throw AppException(_message(error));
+    }
   }
 
   static String _message(Object error) => firestoreErrorMessage(

@@ -6,12 +6,16 @@ enum AttendanceStatus {
   present,
 
   /// Submitted outside the radius (kept as evidence of the attempt).
-  rejected;
+  rejected,
 
-  /// Parses the value stored in Firestore (`present` / `rejected`).
+  /// Enrolled student did not submit before the session closed.
+  absent;
+
+  /// Parses the value stored in Firestore (`present` / `rejected` / `absent`).
   static AttendanceStatus fromName(String? name) {
     return switch (name?.trim()) {
       'rejected' => AttendanceStatus.rejected,
+      'absent' => AttendanceStatus.absent,
       _ => AttendanceStatus.present,
     };
   }
@@ -36,8 +40,13 @@ class AttendanceRecord {
     required this.lat,
     required this.lng,
     required this.recordedAt,
+    bool? locationVerified,
+    bool? quizSubmitted,
     this.quizScore,
-  });
+    this.quizAnswers,
+  })  : locationVerified =
+            locationVerified ?? (status == AttendanceStatus.present),
+        quizSubmitted = quizSubmitted ?? (quizScore != null);
 
   final String id;
   final String sessionId;
@@ -60,16 +69,26 @@ class AttendanceRecord {
   final double lat;
   final double lng;
 
+  double get latitude => lat;
+  double get longitude => lng;
+
   final DateTime recordedAt;
 
-  /// Correct answers out of five in quiz mode; null for punch-in.
+  /// True when the student was verified inside the allowed radius.
+  final bool locationVerified;
+
+  /// True when this record comes from a Mode 2 quiz submission.
+  final bool quizSubmitted;
+
+  /// Correct answers out of five in quiz mode; null for punch-in / absent.
   final int? quizScore;
+
+  /// Selected option indexes (0–3) for the 5 questions in Mode 2; null otherwise.
+  final List<int>? quizAnswers;
 
   bool get isPresent => status == AttendanceStatus.present;
 
-  /// Firestore representation. The repository replaces [recordedAt]
-  /// with `FieldValue.serverTimestamp()` so the server clock decides
-  /// whether the submission beat the session expiry.
+  /// Firestore representation matching the baseline schema.
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'sessionId': sessionId,
@@ -80,14 +99,21 @@ class AttendanceRecord {
       'studentCode': studentCode,
       'status': status.name,
       'distanceMeters': distanceMeters,
-      'lat': lat,
-      'lng': lng,
+      'latitude': lat,
+      'longitude': lng,
       'recordedAt': Timestamp.fromDate(recordedAt),
+      'locationVerified': locationVerified,
+      'quizSubmitted': quizSubmitted,
       'quizScore': quizScore,
+      'quizAnswers': quizAnswers,
     };
   }
 
   factory AttendanceRecord.fromMap(String id, Map<String, dynamic> map) {
+    final AttendanceStatus parsedStatus =
+        AttendanceStatus.fromName(map['status'] as String?);
+    final int? parsedScore = (map['quizScore'] as num?)?.toInt();
+    final Object? rawAnswers = map['quizAnswers'];
     return AttendanceRecord(
       id: id,
       sessionId: (map['sessionId'] as String?) ?? '',
@@ -96,12 +122,21 @@ class AttendanceRecord {
       studentId: (map['studentId'] as String?) ?? '',
       studentName: (map['studentName'] as String?) ?? '',
       studentCode: map['studentCode'] as String?,
-      status: AttendanceStatus.fromName(map['status'] as String?),
+      status: parsedStatus,
       distanceMeters: (map['distanceMeters'] as num?)?.toDouble() ?? 0,
-      lat: (map['lat'] as num?)?.toDouble() ?? 0,
-      lng: (map['lng'] as num?)?.toDouble() ?? 0,
+      lat: ((map['latitude'] ?? map['lat']) as num?)?.toDouble() ?? 0,
+      lng: ((map['longitude'] ?? map['lng']) as num?)?.toDouble() ?? 0,
       recordedAt: _dateTime(map['recordedAt']),
-      quizScore: (map['quizScore'] as num?)?.toInt(),
+      locationVerified: (map['locationVerified'] as bool?) ??
+          (parsedStatus == AttendanceStatus.present),
+      quizSubmitted: (map['quizSubmitted'] as bool?) ?? (parsedScore != null),
+      quizScore: parsedScore,
+      quizAnswers: rawAnswers is List
+          ? rawAnswers
+              .whereType<num>()
+              .map((num value) => value.toInt())
+              .toList()
+          : null,
     );
   }
 

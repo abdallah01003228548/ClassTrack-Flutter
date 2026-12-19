@@ -56,11 +56,37 @@ abstract class SessionRepository {
     required GeoPointData location,
     required double distanceMeters,
     required AttendanceStatus status,
+    bool? locationVerified,
+    bool? quizSubmitted,
     int? quizScore,
+    List<int>? quizAnswers,
   });
 
   Stream<List<AttendanceRecord>> watchRecords({
     required String sessionId,
     required String teacherId,
+  });
+
+  /// All sessions (active and ended) created for [classId], newest first.
+  Stream<List<AttendanceSession>> watchClassSessions({
+    required String classId,
+    required String teacherId,
+  });
+
+  /// All attendance records across sessions of [classId] for reports.
+  Future<List<AttendanceRecord>> loadRecordsForClass({
+    required String classId,
+    required String teacherId,
+  });
+
+  /// All attendance records belonging to [studentId], newest first.
+  Stream<List<AttendanceRecord>> watchStudentRecords(String studentId);
+
+  /// Writes `absent` records for enrolled students in [session] who have not
+  /// submitted before the session closed. Returns how many records were created.
+  Future<int> recordAbsentStudents({
+    required AttendanceSession session,
+    required Map<String, String> studentNames,
+    required Iterable<String> recordedStudentIds,
   });
 }

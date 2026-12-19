@@ -43,8 +43,21 @@ void main() {
       expect(outcome.distanceMeters, closeTo(0, 0.001));
       expect(outcome.record, isNotNull);
       expect(outcome.record!.status, AttendanceStatus.present);
+      expect(outcome.record!.locationVerified, isTrue);
+      expect(outcome.record!.quizSubmitted, isFalse);
       expect(sessionRepository.records, hasLength(1));
       expect(sessionRepository.records.single.studentId, student.uid);
+    });
+
+    test('non-enrolled student is rejected before GPS lookup', () async {
+      final nonMember = makeStudent(uid: 'outsider-1');
+
+      await expectLater(
+        () => viewModel.punchIn(session: makeSession(), student: nonMember),
+        throwsA(isA<AppException>()),
+      );
+      expect(locationRepository.getCurrentLocationCount, 0);
+      expect(sessionRepository.records, isEmpty);
     });
 
     test(
@@ -153,7 +166,10 @@ void main() {
         expect(outcome.score, 4);
         expect(outcome.record, isNotNull);
         expect(outcome.record!.status, AttendanceStatus.present);
+        expect(outcome.record!.locationVerified, isTrue);
+        expect(outcome.record!.quizSubmitted, isTrue);
         expect(outcome.record!.quizScore, 4);
+        expect(outcome.record!.quizAnswers, const [0, 0, 1, 0, 0]);
         expect(sessionRepository.records, hasLength(1));
       },
     );
@@ -315,6 +331,44 @@ void main() {
       expect(saved, isTrue);
       expect(loaded, hasLength(5));
       expect(loaded.first.prompt, questions.first.prompt);
+    });
+
+    test('recordAbsentStudents writes absent records for missing members',
+        () async {
+      final session = makeSession(
+        memberIds: const ['teacher-1', 'student-1', 'student-2'],
+      );
+
+      final count = await viewModel.recordAbsentStudents(
+        session: session,
+        studentNames: const {'student-1': 'Student One', 'student-2': 'Two'},
+        recordedStudentIds: const ['student-1'],
+      );
+
+      expect(count, 1);
+      expect(sessionRepository.records, hasLength(1));
+      expect(sessionRepository.records.single.studentId, 'student-2');
+      expect(sessionRepository.records.single.status, AttendanceStatus.absent);
+      expect(sessionRepository.records.single.locationVerified, isFalse);
+    });
+
+    test('baseline schema toMap/fromMap round-trips expected field names', () {
+      final classMap = makeClassRoom().toMap();
+      expect(classMap.containsKey('semester'), isTrue);
+      expect(classMap.containsKey('subject'), isFalse);
+
+      final sessionMap = makeSession().toMap();
+      expect(sessionMap['radius'], 25);
+      expect(sessionMap['latitude'], kTeacherLocation.lat);
+      expect(sessionMap['longitude'], kTeacherLocation.lng);
+      expect(sessionMap['status'], 'active');
+
+      final recordMap = makeRecord(quizScore: 4).toMap();
+      expect(recordMap['locationVerified'], isTrue);
+      expect(recordMap['quizSubmitted'], isTrue);
+      expect(recordMap.containsKey('latitude'), isTrue);
+      expect(recordMap.containsKey('longitude'), isTrue);
+      expect(recordMap.containsKey('quizAnswers'), isTrue);
     });
   });
 }

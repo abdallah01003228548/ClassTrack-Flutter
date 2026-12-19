@@ -71,7 +71,25 @@ class AttendanceRecordTile extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final present = record.status == AttendanceStatus.present;
+    final bool present = record.status == AttendanceStatus.present;
+    final bool absent = record.status == AttendanceStatus.absent;
+    final String statusLabel = switch (record.status) {
+      AttendanceStatus.present => 'Present',
+      AttendanceStatus.rejected => 'Rejected',
+      AttendanceStatus.absent => 'Absent',
+    };
+    final Color chipBg = present
+        ? AppColors.softGreen
+        : (absent ? AppColors.softAmber : AppColors.softRed);
+    final Color chipFg = present
+        ? AppColors.success
+        : (absent ? AppColors.warning : AppColors.error);
+    final String subtitleText = absent
+        ? 'No submission · ${_formatTime(record.recordedAt)}'
+        : '${record.distanceMeters.round()} m away · '
+            '${_formatTime(record.recordedAt)}'
+            '${record.studentCode == null ? '' : ' · ID ${record.studentCode}'}';
+
     return Padding(
       padding: const EdgeInsets.symmetric(vertical: 10),
       child: Row(
@@ -91,9 +109,7 @@ class AttendanceRecordTile extends StatelessWidget {
                 ),
                 const SizedBox(height: 2),
                 Text(
-                  '${record.distanceMeters.round()} m away · '
-                  '${_formatTime(record.recordedAt)}'
-                  '${record.studentCode == null ? '' : ' · ID ${record.studentCode}'}',
+                  subtitleText,
                   style: const TextStyle(color: AppColors.muted),
                 ),
               ],
@@ -103,11 +119,10 @@ class AttendanceRecordTile extends StatelessWidget {
             crossAxisAlignment: CrossAxisAlignment.end,
             children: <Widget>[
               Chip(
-                label: Text(present ? 'Present' : 'Rejected'),
-                backgroundColor:
-                    present ? AppColors.softGreen : AppColors.softRed,
+                label: Text(statusLabel),
+                backgroundColor: chipBg,
                 labelStyle: TextStyle(
-                  color: present ? AppColors.success : AppColors.error,
+                  color: chipFg,
                   fontWeight: FontWeight.w700,
                 ),
                 visualDensity: VisualDensity.compact,

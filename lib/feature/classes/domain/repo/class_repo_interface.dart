@@ -24,4 +24,7 @@ abstract class ClassRepository {
     required AppUser student,
     required String code,
   });
+
+  /// Maps enrolled student `uid` -> `studentName` from `enrollments`.
+  Future<Map<String, String>> fetchStudentNamesForClass(String classId);
 }

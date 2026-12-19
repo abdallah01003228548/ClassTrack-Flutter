@@ -67,23 +67,29 @@ class AttendanceSession {
   /// Firestore security rules).
   final List<String> memberIds;
 
+  /// Baseline schema aliases.
+  double get radius => radiusMeters;
+  double get latitude => teacherLat;
+  double get longitude => teacherLng;
+  String get status => isOpen ? 'active' : 'closed';
+
   /// True while the session is open and has not reached [expiryTime].
   bool isActiveAt(DateTime now) => isOpen && now.isBefore(expiryTime);
 
-  /// Firestore representation. The document id and the server-side
-  /// `createdAt` timestamp are added by the repository.
+  /// Firestore representation matching the baseline schema (`radius`,
+  /// `latitude`, `longitude`, `status: 'active'|'closed'`).
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'classId': classId,
       'className': className,
       'teacherId': teacherId,
       'mode': mode.name,
-      'radiusMeters': radiusMeters,
-      'teacherLat': teacherLat,
-      'teacherLng': teacherLng,
+      'radius': radiusMeters,
+      'latitude': teacherLat,
+      'longitude': teacherLng,
       'startTime': Timestamp.fromDate(startTime),
       'expiryTime': Timestamp.fromDate(expiryTime),
-      'isOpen': isOpen,
+      'status': status,
       'questions':
           questions.map((QuizQuestion question) => question.toMap()).toList(),
       'memberIds': memberIds,
@@ -93,18 +99,25 @@ class AttendanceSession {
   factory AttendanceSession.fromMap(String id, Map<String, dynamic> map) {
     final Object? rawQuestions = map['questions'];
     final Object? rawMembers = map['memberIds'];
+    final Object? rawStatus = map['status'];
+    final bool active = rawStatus is String
+        ? rawStatus.trim() == 'active'
+        : (map['isOpen'] as bool?) ?? false;
     return AttendanceSession(
       id: id,
       classId: (map['classId'] as String?) ?? '',
       className: (map['className'] as String?) ?? '',
       teacherId: (map['teacherId'] as String?) ?? '',
       mode: SessionMode.fromName(map['mode'] as String?),
-      radiusMeters: (map['radiusMeters'] as num?)?.toDouble() ?? 0,
-      teacherLat: (map['teacherLat'] as num?)?.toDouble() ?? 0,
-      teacherLng: (map['teacherLng'] as num?)?.toDouble() ?? 0,
+      radiusMeters:
+          ((map['radius'] ?? map['radiusMeters']) as num?)?.toDouble() ?? 0,
+      teacherLat:
+          ((map['latitude'] ?? map['teacherLat']) as num?)?.toDouble() ?? 0,
+      teacherLng:
+          ((map['longitude'] ?? map['teacherLng']) as num?)?.toDouble() ?? 0,
       startTime: _dateTime(map['startTime']),
       expiryTime: _dateTime(map['expiryTime']),
-      isOpen: (map['isOpen'] as bool?) ?? false,
+      isOpen: active,
       questions: rawQuestions is List
           ? rawQuestions
               .whereType<Map<dynamic, dynamic>>()

@@ -24,12 +24,14 @@ class LiveDashboardScreen extends StatefulWidget {
 class _LiveDashboardScreenState extends State<LiveDashboardScreen> {
   late Stream<AttendanceSession> _sessionStream;
   late Stream<List<AttendanceRecord>> _recordsStream;
+  Map<String, String> _studentNames = const <String, String>{};
   Timer? _ticker;
 
   @override
   void initState() {
     super.initState();
     _subscribe();
+    _loadStudentNames();
     _ticker = Timer.periodic(const Duration(seconds: 1), (_) {
       if (mounted) setState(() {});
     });
@@ -44,22 +46,62 @@ class _LiveDashboardScreenState extends State<LiveDashboardScreen> {
     );
   }
 
+  Future<void> _loadStudentNames() async {
+    final names = await context
+        .read<TeacherViewModel>()
+        .fetchStudentNames(widget.session.classId);
+    if (mounted && names.isNotEmpty) {
+      setState(() => _studentNames = names);
+    }
+  }
+
   @override
   void dispose() {
     _ticker?.cancel();
     super.dispose();
   }
 
-  Future<void> _endSession() async {
+  Future<void> _endSession(
+    AttendanceSession session,
+    List<AttendanceRecord> records,
+  ) async {
     if (!await showEndSessionConfirmDialog(context) || !mounted) {
       return;
     }
     final viewModel = context.read<TeacherViewModel>();
-    await viewModel.endSession(widget.session.id);
-    if (mounted && viewModel.error != null) {
+    await viewModel.endSession(session.id);
+    if (!mounted) return;
+    if (viewModel.error != null) {
       ScaffoldMessenger.of(context)
           .showSnackBar(SnackBar(content: Text(viewModel.error!)));
+      return;
     }
+    await viewModel.recordAbsentStudents(
+      session: session,
+      studentNames: _studentNames,
+      recordedStudentIds: records.map((AttendanceRecord r) => r.studentId),
+    );
+  }
+
+  Future<void> _saveAbsences(
+    AttendanceSession session,
+    List<AttendanceRecord> records,
+  ) async {
+    final viewModel = context.read<TeacherViewModel>();
+    final saved = await viewModel.recordAbsentStudents(
+      session: session,
+      studentNames: _studentNames,
+      recordedStudentIds: records.map((AttendanceRecord r) => r.studentId),
+    );
+    if (!mounted) return;
+    if (viewModel.error != null) {
+      ScaffoldMessenger.of(context)
+          .showSnackBar(SnackBar(content: Text(viewModel.error!)));
+      return;
+    }
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text('Recorded $saved absent student(s).')),
+    );
   }
 
   @override
@@ -99,6 +141,9 @@ class _LiveDashboardScreenState extends State<LiveDashboardScreen> {
                     session: session,
                     records: records,
                     isActive: isActive,
+                    studentNames: _studentNames,
+                    isBusy: isBusy,
+                    onSaveAbsences: () => _saveAbsences(session, records),
                   ),
                   const SizedBox(height: 20),
                   const Text(
@@ -116,7 +161,9 @@ class _LiveDashboardScreenState extends State<LiveDashboardScreen> {
                   ),
                   const SizedBox(height: 20),
                   OutlinedButton(
-                    onPressed: isActive && !isBusy ? _endSession : null,
+                    onPressed: isActive && !isBusy
+                        ? () => _endSession(session, records)
+                        : null,
                     child: const Text('End session'),
                   ),
                 ],

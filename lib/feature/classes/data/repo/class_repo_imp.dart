@@ -223,6 +223,30 @@ class FirebaseClassRepository implements ClassRepository {
     }
   }
 
+  @override
+  Future<Map<String, String>> fetchStudentNamesForClass(String classId) async {
+    try {
+      final QuerySnapshot<Map<String, dynamic>> snapshot =
+          await _enrollments.where('classId', isEqualTo: classId).get();
+      final Map<String, String> names = <String, String>{};
+      for (final QueryDocumentSnapshot<Map<String, dynamic>> doc
+          in snapshot.docs) {
+        final Map<String, dynamic> data = doc.data();
+        final String? studentId = data['studentId'] as String?;
+        final String? studentName = data['studentName'] as String?;
+        if (studentId != null &&
+            studentId.isNotEmpty &&
+            studentName != null &&
+            studentName.isNotEmpty) {
+          names[studentId] = studentName;
+        }
+      }
+      return names;
+    } on FirebaseException catch (error) {
+      throw AppException(_message(error));
+    }
+  }
+
   /// Creates `enrollments/{classId}_{uid}` unless it already exists.
   Future<void> _ensureEnrollment(
     AppUser student,

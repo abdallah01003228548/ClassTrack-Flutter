@@ -103,16 +103,18 @@ service cloud.firestore {
     }
 
     function validClass(data) {
+      let hasTerm = ('semester' in data && isStringIn(data.semester, 1, 120))
+        || ('subject' in data && isStringIn(data.subject, 1, 120));
       return data.keys().hasAll([
-          'name', 'subject', 'teacherId', 'teacherName',
+          'name', 'teacherId', 'teacherName',
           'joinCode', 'memberIds', 'createdAt'
         ])
         && data.keys().hasOnly([
-          'name', 'subject', 'teacherId', 'teacherName',
+          'name', 'semester', 'subject', 'teacherId', 'teacherName',
           'joinCode', 'memberIds', 'createdAt'
         ])
+        && hasTerm
         && isStringIn(data.name, 1, 120)
-        && isStringIn(data.subject, 1, 120)
         && isStringIn(data.teacherId, 1, 128)
         && isStringIn(data.teacherName, 1, 80)
         && data.joinCode is string
@@ -181,16 +183,21 @@ service cloud.firestore {
 
     function validSession(data) {
       return data.size() == 13
+        && data.keys().hasAll([
+          'classId', 'className', 'teacherId', 'mode', 'radius',
+          'latitude', 'longitude', 'startTime', 'expiryTime',
+          'status', 'questions', 'memberIds', 'createdAt'
+        ])
         && data.classId is string
         && data.className is string
         && data.teacherId is string
         && data.mode in ['punchIn', 'quiz']
-        && data.radiusMeters >= 5 && data.radiusMeters <= 200
-        && data.teacherLat >= -90 && data.teacherLat <= 90
-        && data.teacherLng >= -180 && data.teacherLng <= 180
+        && data.radius >= 2 && data.radius <= 200
+        && data.latitude >= -90 && data.latitude <= 90
+        && data.longitude >= -180 && data.longitude <= 180
         && data.startTime is timestamp
         && data.expiryTime is timestamp
-        && data.isOpen is bool
+        && data.status in ['active', 'closed']
         && data.memberIds is list
         && data.memberIds.size() >= 1
         && data.memberIds.size() <= 500
@@ -208,7 +215,7 @@ service cloud.firestore {
       return isTeacher()
         && validSession(data)
         && data.teacherId == uid()
-        && data.isOpen == true
+        && data.status == 'active'
         && data.createdAt == request.time
         && exists(clsPath)
         && cls.teacherId == uid()
@@ -220,15 +227,12 @@ service cloud.firestore {
     }
 
     function validRecord(data) {
-      return data.keys().hasAll([
+      return data.size() == 15
+        && data.keys().hasAll([
           'sessionId', 'classId', 'teacherId', 'studentId', 'studentName',
-          'studentCode', 'status', 'distanceMeters', 'lat', 'lng',
-          'recordedAt', 'quizScore'
-        ])
-        && data.keys().hasOnly([
-          'sessionId', 'classId', 'teacherId', 'studentId', 'studentName',
-          'studentCode', 'status', 'distanceMeters', 'lat', 'lng',
-          'recordedAt', 'quizScore'
+          'studentCode', 'status', 'distanceMeters', 'latitude', 'longitude',
+          'recordedAt', 'locationVerified', 'quizSubmitted', 'quizScore',
+          'quizAnswers'
         ])
         && isStringIn(data.sessionId, 1, 128)
         && isStringIn(data.classId, 1, 128)
@@ -237,15 +241,63 @@ service cloud.firestore {
         && isStringIn(data.studentName, 1, 80)
         && (data.studentCode == null
           || isStringIn(data.studentCode, 1, 32))
-        && data.status in ['present', 'rejected']
+        && data.status in ['present', 'rejected', 'absent']
         && isNumberIn(data.distanceMeters, 0, 100000)
-        && isNumberIn(data.lat, -90, 90)
-        && isNumberIn(data.lng, -180, 180)
+        && isNumberIn(data.latitude, -90, 90)
+        && isNumberIn(data.longitude, -180, 180)
         && data.recordedAt is timestamp
+        && data.locationVerified is bool
+        && data.quizSubmitted is bool
         && (data.quizScore == null
           || (data.quizScore is int
             && data.quizScore >= 0
-            && data.quizScore <= 5));
+            && data.quizScore <= 5))
+        && (data.quizAnswers == null
+          || (data.quizAnswers is list && data.quizAnswers.size() == 5));
+    }
+
+    function withinCoordBounds(data, sess) {
+      let latMargin = (sess.radius / 111000.0) + 0.0005;
+      let lngMargin = (sess.radius / 70000.0) + 0.0005;
+      return math.abs(data.latitude - sess.latitude) <= latMargin
+        && math.abs(data.longitude - sess.longitude) <= lngMargin;
+    }
+
+    function canStudentCreateRecord(recordId, data, sess) {
+      return data.studentId == uid()
+        && recordId == data.sessionId + '_' + uid()
+        && sess.status == 'active'
+        && request.time < sess.expiryTime
+        && uid() in sess.memberIds
+        && data.status in ['present', 'rejected']
+        && (data.status == 'present'
+          ? (data.locationVerified == true
+            && data.distanceMeters <= sess.radius
+            && withinCoordBounds(data, sess))
+          : (data.locationVerified == false
+            && data.distanceMeters > sess.radius))
+        && (sess.mode == 'quiz'
+          ? (data.quizSubmitted == true
+            && data.quizScore is int
+            && data.quizAnswers is list
+            && data.quizAnswers.size() == 5)
+          : (data.quizSubmitted == false
+            && data.quizScore == null
+            && data.quizAnswers == null));
+    }
+
+    function canTeacherCreateAbsentRecord(recordId, data, sess) {
+      return sess.teacherId == uid()
+        && recordId == data.sessionId + '_' + data.studentId
+        && (sess.status == 'closed' || request.time >= sess.expiryTime)
+        && data.studentId in sess.memberIds
+        && data.studentId != uid()
+        && data.status == 'absent'
+        && data.locationVerified == false
+        && data.quizSubmitted == false
+        && data.quizScore == null
+        && data.quizAnswers == null
+        && data.distanceMeters == 0;
     }
 
     // ---------- Users ----------
@@ -380,8 +432,8 @@ service cloud.firestore {
       allow update: if signedIn()
         && resource.data.teacherId == uid()
         && request.resource.data.diff(resource.data)
-          .affectedKeys().hasOnly(['isOpen'])
-        && request.resource.data.isOpen == false;
+          .affectedKeys().hasOnly(['status'])
+        && request.resource.data.status == 'closed';
       allow delete: if false;
     }
 
@@ -400,25 +452,22 @@ service cloud.firestore {
 
       allow create: if signedIn()
         && validRecord(request.resource.data)
-        && request.resource.data.studentId == uid()
-        // One record per student per session.
-        && recordId == request.resource.data.sessionId + '_' + uid()
-        // Server timestamp: the server clock, not the phone's,
-        // decides whether the submission was in time.
         && request.resource.data.recordedAt == request.time
         && exists(sessionPath(request.resource.data.sessionId))
-        && sessionData(request.resource.data.sessionId).isOpen == true
-        && request.time
-          < sessionData(request.resource.data.sessionId).expiryTime
-        && uid() in sessionData(request.resource.data.sessionId).memberIds
         && request.resource.data.classId
           == sessionData(request.resource.data.sessionId).classId
         && request.resource.data.teacherId
           == sessionData(request.resource.data.sessionId).teacherId
-        // Quiz sessions require a score; punch-in records have none.
-        && (sessionData(request.resource.data.sessionId).mode == 'quiz'
-          ? request.resource.data.quizScore is int
-          : request.resource.data.quizScore == null);
+        && (canStudentCreateRecord(
+              recordId,
+              request.resource.data,
+              sessionData(request.resource.data.sessionId)
+            )
+            || canTeacherCreateAbsentRecord(
+              recordId,
+              request.resource.data,
+              sessionData(request.resource.data.sessionId)
+            ));
 
       allow update, delete: if false;
     }

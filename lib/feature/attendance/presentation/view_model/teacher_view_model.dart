@@ -164,6 +164,71 @@ class TeacherViewModel extends ChangeNotifier {
     return _sessionRepository.watchSession(sessionId);
   }
 
+  Stream<List<AttendanceSession>> classSessionsFor({
+    required String classId,
+    required String teacherId,
+  }) {
+    return _sessionRepository.watchClassSessions(
+      classId: classId,
+      teacherId: teacherId,
+    );
+  }
+
+  Future<Map<String, String>> fetchStudentNames(String classId) async {
+    try {
+      return await _classRepository.fetchStudentNamesForClass(classId);
+    } on AppException catch (e) {
+      error = e.message;
+      notifyListeners();
+      return const <String, String>{};
+    } catch (_) {
+      return const <String, String>{};
+    }
+  }
+
+  Future<List<AttendanceRecord>> loadClassRecords({
+    required String classId,
+    required String teacherId,
+  }) async {
+    try {
+      return await _sessionRepository.loadRecordsForClass(
+        classId: classId,
+        teacherId: teacherId,
+      );
+    } on AppException catch (e) {
+      error = e.message;
+      notifyListeners();
+      return const <AttendanceRecord>[];
+    } catch (_) {
+      error = 'Could not load class attendance records.';
+      notifyListeners();
+      return const <AttendanceRecord>[];
+    }
+  }
+
+  Future<int> recordAbsentStudents({
+    required AttendanceSession session,
+    required Map<String, String> studentNames,
+    required Iterable<String> recordedStudentIds,
+  }) async {
+    _setBusy(true);
+    try {
+      return await _sessionRepository.recordAbsentStudents(
+        session: session,
+        studentNames: studentNames,
+        recordedStudentIds: recordedStudentIds,
+      );
+    } on AppException catch (e) {
+      error = e.message;
+      return 0;
+    } catch (_) {
+      error = 'Could not save absent records. Check your connection.';
+      return 0;
+    } finally {
+      _setBusy(false);
+    }
+  }
+
   void _setBusy(bool value) {
     isBusy = value;
     if (value) {

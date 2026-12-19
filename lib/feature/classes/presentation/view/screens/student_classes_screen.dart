@@ -2,6 +2,7 @@ import 'package:classtrack/core/widget/app_page_header.dart';
 import 'package:classtrack/core/widget/error_cards.dart';
 import 'package:classtrack/core/widget/state_card.dart';
 import 'package:classtrack/feature/attendance/data/model/attendance_session_dto.dart';
+import 'package:classtrack/feature/attendance/presentation/view/screens/student_history_screen.dart';
 import 'package:classtrack/feature/attendance/presentation/view_model/student_view_model.dart';
 import 'package:classtrack/feature/auth/data/model/app_user_dto.dart';
 import 'package:classtrack/feature/classes/data/model/class_room_dto.dart';
@@ -78,7 +79,20 @@ class _StudentClassesScreenState extends State<StudentClassesScreen> {
   Widget build(BuildContext context) {
     final studentVm = context.watch<StudentViewModel>();
     return Scaffold(
-      appBar: AppBar(title: const Text('ClassTrack')),
+      appBar: AppBar(
+        title: const Text('ClassTrack'),
+        actions: <Widget>[
+          IconButton(
+            tooltip: 'Attendance history',
+            onPressed: () => Navigator.of(context).push<void>(
+              MaterialPageRoute<void>(
+                builder: (_) => StudentHistoryScreen(student: widget.student),
+              ),
+            ),
+            icon: const Icon(Icons.history),
+          ),
+        ],
+      ),
       body: StreamBuilder<List<ClassRoom>>(
         stream: _classesStream,
         builder: (_, AsyncSnapshot<List<ClassRoom>> snapshot) {

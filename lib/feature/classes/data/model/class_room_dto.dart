@@ -6,18 +6,22 @@ class ClassRoom {
   const ClassRoom({
     required this.id,
     required this.name,
-    required this.subject,
+    String? semester,
+    String? subject,
     required this.teacherId,
     required this.teacherName,
     required this.joinCode,
     required this.memberIds,
-  });
+  }) : semester = semester ?? subject ?? '';
 
   final String id;
   final String name;
-  final String subject;
+  final String semester;
   final String teacherId;
   final String teacherName;
+
+  /// Convenience alias for [semester] used by UI widgets/tests.
+  String get subject => semester;
 
   /// Six-character code students use to join, e.g. `CT7K2P`.
   final String joinCode;
@@ -33,7 +37,7 @@ class ClassRoom {
     return ClassRoom(
       id: id,
       name: name,
-      subject: subject,
+      semester: semester,
       teacherId: teacherId,
       teacherName: teacherName,
       joinCode: joinCode,
@@ -41,12 +45,13 @@ class ClassRoom {
     );
   }
 
-  /// Firestore representation. The document id and the server-side
-  /// `createdAt` timestamp are added by the repository.
+  /// Firestore representation matching the baseline schema (`semester`).
+  /// The document id and server-side `createdAt` timestamp are added by
+  /// the repository.
   Map<String, dynamic> toMap() {
     return <String, dynamic>{
       'name': name,
-      'subject': subject,
+      'semester': semester,
       'teacherId': teacherId,
       'teacherName': teacherName,
       'joinCode': joinCode,
@@ -58,7 +63,7 @@ class ClassRoom {
     return ClassRoom(
       id: id,
       name: (map['name'] as String?) ?? '',
-      subject: (map['subject'] as String?) ?? '',
+      semester: (map['semester'] as String?) ?? (map['subject'] as String?) ?? '',
       teacherId: (map['teacherId'] as String?) ?? '',
       teacherName: (map['teacherName'] as String?) ?? '',
       joinCode: (map['joinCode'] as String?) ?? '',

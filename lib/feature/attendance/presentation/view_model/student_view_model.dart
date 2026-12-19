@@ -105,12 +105,18 @@ class StudentViewModel extends ChangeNotifier {
     );
   }
 
+  Stream<List<AttendanceRecord>> attendanceHistoryFor(String studentId) {
+    return _sessionRepository.watchStudentRecords(studentId);
+  }
+
   /// Mode 1: verify the student's location and record attendance.
   ///
-  /// Order of checks (see `decidePunch`): already recorded, then expired,
-  /// then inside/outside the allowed radius. An outside attempt still
-  /// saves a `rejected` record so the teacher sees it on the dashboard;
-  /// an expired attempt saves nothing.
+  /// Section 7 validation order:
+  /// 1) Session active (open & not expired)
+  /// 2) Student enrolled in session
+  /// 3) Duplicate record check (one record per student per session)
+  /// 4) GPS verification (`getCurrentLocation`)
+  /// 5) Radius check & expiry re-check -> save `present` or `rejected`.
   ///
   /// Throws [LocationException] for permission / GPS problems.
   Future<PunchOutcome> punchIn({
@@ -119,6 +125,17 @@ class StudentViewModel extends ChangeNotifier {
   }) async {
     _setBusy(true);
     try {
+      if (!session.isOpen ||
+          isSessionExpired(
+            expiryTime: session.expiryTime,
+            now: DateTime.now(),
+          )) {
+        return const PunchOutcome(decision: PunchDecision.expired);
+      }
+      if (!session.memberIds.contains(student.uid)) {
+        throw const AppException('You are not enrolled in this class session.');
+      }
+
       final existing = await _sessionRepository.getRecord(
         sessionId: session.id,
         studentId: student.uid,
@@ -145,18 +162,22 @@ class StudentViewModel extends ChangeNotifier {
         now: DateTime.now(),
         alreadyRecorded: false,
       );
-      if (decision == PunchDecision.expired) {
-        return PunchOutcome(decision: decision, distanceMeters: distance);
+      if (decision == PunchDecision.expired || !session.isOpen) {
+        return PunchOutcome(
+          decision: PunchDecision.expired,
+          distanceMeters: distance,
+        );
       }
 
+      final bool verified = decision == PunchDecision.accepted;
       final record = await _sessionRepository.submitRecord(
         session: session,
         student: student,
         location: location,
         distanceMeters: distance,
-        status: decision == PunchDecision.accepted
-            ? AttendanceStatus.present
-            : AttendanceStatus.rejected,
+        status: verified ? AttendanceStatus.present : AttendanceStatus.rejected,
+        locationVerified: verified,
+        quizSubmitted: false,
       );
       return PunchOutcome(
         decision: decision,
@@ -174,11 +195,8 @@ class StudentViewModel extends ChangeNotifier {
     }
   }
 
-  /// Mode 2: score the quiz, verify location, and record attendance.
-  ///
-  /// The student is `present` only when inside the radius before expiry.
-  /// An outside submission saves a `rejected` record that still carries
-  /// the quiz score. Expired / already-recorded submissions save nothing.
+  /// Mode 2: verify session/membership/GPS/radius (Section 7 order), score
+  /// the quiz, and store score + answers + verification flags.
   ///
   /// Throws [LocationException] for permission / GPS problems.
   Future<QuizOutcome> submitQuiz({
@@ -192,6 +210,16 @@ class StudentViewModel extends ChangeNotifier {
         questions: session.questions,
         answers: answers,
       );
+      if (!session.isOpen ||
+          isSessionExpired(
+            expiryTime: session.expiryTime,
+            now: DateTime.now(),
+          )) {
+        return QuizOutcome(decision: PunchDecision.expired, score: score);
+      }
+      if (!session.memberIds.contains(student.uid)) {
+        throw const AppException('You are not enrolled in this class session.');
+      }
 
       final existing = await _sessionRepository.getRecord(
         sessionId: session.id,
@@ -220,23 +248,27 @@ class StudentViewModel extends ChangeNotifier {
         now: DateTime.now(),
         alreadyRecorded: false,
       );
-      if (decision == PunchDecision.expired) {
+      if (decision == PunchDecision.expired || !session.isOpen) {
         return QuizOutcome(
-          decision: decision,
+          decision: PunchDecision.expired,
           score: score,
           distanceMeters: distance,
         );
       }
 
+      final bool verified = decision == PunchDecision.accepted;
+      final List<int> cleanAnswers =
+          answers.map((int? answer) => answer ?? -1).toList();
       final record = await _sessionRepository.submitRecord(
         session: session,
         student: student,
         location: location,
         distanceMeters: distance,
-        status: decision == PunchDecision.accepted
-            ? AttendanceStatus.present
-            : AttendanceStatus.rejected,
+        status: verified ? AttendanceStatus.present : AttendanceStatus.rejected,
+        locationVerified: verified,
+        quizSubmitted: true,
         quizScore: score,
+        quizAnswers: cleanAnswers,
       );
       return QuizOutcome(
         decision: decision,
