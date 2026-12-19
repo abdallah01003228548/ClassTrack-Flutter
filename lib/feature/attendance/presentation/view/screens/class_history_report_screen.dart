@@ -172,14 +172,16 @@ class _ClassHistoryReportScreenState extends State<ClassHistoryReportScreen> {
                   message: 'Start your first attendance session to see history.',
                 )
               else
-                for (final AttendanceSession session in sessions) ...<Widget>[
+                for (int i = 0; i < sessions.length; i++) ...<Widget>[
                   SessionHistoryTile(
-                    session: session,
-                    dateLabel: formatSessionDateTime(session.startTime),
+                    session: sessions[i],
+                    sessionNumber: sessions.length - i,
+                    dateLabel: formatSessionDateTime(sessions[i].startTime),
                     onTap: () async {
                       await Navigator.of(context).push<void>(
                         MaterialPageRoute<void>(
-                          builder: (_) => LiveDashboardScreen(session: session),
+                          builder: (_) =>
+                              LiveDashboardScreen(session: sessions[i]),
                         ),
                       );
                       if (mounted) _loadReport();

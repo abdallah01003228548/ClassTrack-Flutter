@@ -607,7 +607,7 @@ void main() {
     await tester.pump();
 
     expect(find.text('Session history'), findsOneWidget);
-    expect(find.text('Mode 1 · Location punch-in'), findsOneWidget);
+    expect(find.text('Session #1 · Mode 1 · Location punch-in'), findsOneWidget);
     expect(find.text('Student summary'), findsOneWidget);
 
     await tester.pumpWidget(

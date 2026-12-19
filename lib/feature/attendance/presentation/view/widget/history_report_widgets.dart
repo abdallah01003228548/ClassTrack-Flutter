@@ -44,15 +44,22 @@ class SessionHistoryTile extends StatelessWidget {
     required this.session,
     required this.dateLabel,
     required this.onTap,
+    this.sessionNumber,
   });
 
   final AttendanceSession session;
   final String dateLabel;
   final VoidCallback onTap;
+  final int? sessionNumber;
 
   @override
   Widget build(BuildContext context) {
     final bool active = session.isActiveAt(DateTime.now());
+    final String modeLabel = session.mode == SessionMode.quiz
+        ? 'Mode 2 · Location quiz'
+        : 'Mode 1 · Location punch-in';
+    final String title =
+        sessionNumber == null ? modeLabel : 'Session #$sessionNumber · $modeLabel';
     return Card(
       clipBehavior: Clip.antiAlias,
       child: InkWell(
@@ -73,9 +80,7 @@ class SessionHistoryTile extends StatelessWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: <Widget>[
                     Text(
-                      session.mode == SessionMode.quiz
-                          ? 'Mode 2 · Location quiz'
-                          : 'Mode 1 · Location punch-in',
+                      title,
                       style: const TextStyle(
                         fontWeight: FontWeight.w700,
                         color: AppColors.navy,
