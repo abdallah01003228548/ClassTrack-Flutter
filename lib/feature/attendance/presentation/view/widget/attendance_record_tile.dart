@@ -1,61 +1,12 @@
 import 'package:classtrack/core/theme/app_theme.dart';
+import 'package:classtrack/core/utils/attendance_formatters.dart';
 import 'package:classtrack/core/widget/initial_avatar.dart';
 import 'package:classtrack/core/widget/state_card.dart';
 import 'package:classtrack/feature/attendance/data/model/attendance_record_dto.dart';
-import 'package:classtrack/feature/attendance/data/model/attendance_session_dto.dart';
+import 'package:classtrack/feature/attendance/presentation/view/widget/history_report_widgets.dart';
 import 'package:flutter/material.dart';
 
-/// Header showing class name, session mode, and Active/Ended status chip.
-class LiveDashboardHeader extends StatelessWidget {
-  const LiveDashboardHeader({
-    super.key,
-    required this.session,
-    required this.isActive,
-  });
-
-  final AttendanceSession session;
-  final bool isActive;
-
-  @override
-  Widget build(BuildContext context) {
-    return Row(
-      children: <Widget>[
-        Expanded(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: <Widget>[
-              Text(
-                session.className,
-                style: const TextStyle(
-                  fontSize: 22,
-                  fontWeight: FontWeight.w800,
-                  color: AppColors.navy,
-                ),
-              ),
-              const SizedBox(height: 4),
-              Text(
-                session.mode == SessionMode.quiz
-                    ? 'Mode 2 · Location quiz'
-                    : 'Mode 1 · Location punch-in',
-                style: const TextStyle(color: AppColors.muted),
-              ),
-            ],
-          ),
-        ),
-        Chip(
-          avatar: Icon(
-            Icons.circle,
-            size: 12,
-            color: isActive ? AppColors.success : AppColors.warning,
-          ),
-          label: Text(isActive ? 'Active' : 'Ended'),
-          backgroundColor:
-              isActive ? AppColors.softGreen : AppColors.softAmber,
-        ),
-      ],
-    );
-  }
-}
+export 'live_dashboard_header.dart';
 
 /// One student's attendance attempt row inside the teacher live dashboard.
 class AttendanceRecordTile extends StatelessWidget {
@@ -63,31 +14,13 @@ class AttendanceRecordTile extends StatelessWidget {
 
   final AttendanceRecord record;
 
-  String _formatTime(DateTime time) {
-    final hour = time.hour.toString().padLeft(2, '0');
-    final minute = time.minute.toString().padLeft(2, '0');
-    return '$hour:$minute';
-  }
-
   @override
   Widget build(BuildContext context) {
-    final bool present = record.status == AttendanceStatus.present;
     final bool absent = record.status == AttendanceStatus.absent;
-    final String statusLabel = switch (record.status) {
-      AttendanceStatus.present => 'Present',
-      AttendanceStatus.rejected => 'Rejected',
-      AttendanceStatus.absent => 'Absent',
-    };
-    final Color chipBg = present
-        ? AppColors.softGreen
-        : (absent ? AppColors.softAmber : AppColors.softRed);
-    final Color chipFg = present
-        ? AppColors.success
-        : (absent ? AppColors.warning : AppColors.error);
     final String subtitleText = absent
-        ? 'No submission · ${_formatTime(record.recordedAt)}'
+        ? 'No submission · ${formatTimeHm(record.recordedAt)}'
         : '${record.distanceMeters.round()} m away · '
-            '${_formatTime(record.recordedAt)}'
+            '${formatTimeHm(record.recordedAt)}'
             '${record.studentCode == null ? '' : ' · ID ${record.studentCode}'}';
 
     return Padding(
@@ -118,15 +51,7 @@ class AttendanceRecordTile extends StatelessWidget {
           Column(
             crossAxisAlignment: CrossAxisAlignment.end,
             children: <Widget>[
-              Chip(
-                label: Text(statusLabel),
-                backgroundColor: chipBg,
-                labelStyle: TextStyle(
-                  color: chipFg,
-                  fontWeight: FontWeight.w700,
-                ),
-                visualDensity: VisualDensity.compact,
-              ),
+              AttendanceStatusChip(status: record.status),
               if (record.quizScore != null) ...<Widget>[
                 const SizedBox(height: 4),
                 Text(
@@ -186,28 +111,4 @@ class AttendanceRecordsSection extends StatelessWidget {
       ),
     );
   }
-}
-
-/// Confirmation dialog before closing an active session early.
-Future<bool> showEndSessionConfirmDialog(BuildContext context) async {
-  final confirmed = await showDialog<bool>(
-    context: context,
-    builder: (BuildContext dialogContext) => AlertDialog(
-      title: const Text('End session?'),
-      content: const Text(
-        'Students will no longer be able to record attendance for this session.',
-      ),
-      actions: <Widget>[
-        TextButton(
-          onPressed: () => Navigator.of(dialogContext).pop(false),
-          child: const Text('Cancel'),
-        ),
-        FilledButton(
-          onPressed: () => Navigator.of(dialogContext).pop(true),
-          child: const Text('End session'),
-        ),
-      ],
-    ),
-  );
-  return confirmed == true;
 }
