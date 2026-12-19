@@ -86,6 +86,7 @@ class FirebaseSessionRepository implements SessionRepository {
         radiusMeters: radiusMeters,
         teacherLat: teacherLocation.lat,
         teacherLng: teacherLocation.lng,
+        teacherAlt: teacherLocation.altitude,
         startTime: startTime,
         expiryTime: startTime.add(const Duration(minutes: 2)),
         isOpen: true,

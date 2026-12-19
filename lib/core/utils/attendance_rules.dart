@@ -135,6 +135,8 @@ double haversineMeters({
   required double lng1,
   required double lat2,
   required double lng2,
+  double alt1 = 0.0,
+  double alt2 = 0.0,
 }) {
   const double earthRadiusMeters = 6371000;
   final double dLat = _toRadians(lat2 - lat1);
@@ -145,7 +147,11 @@ double haversineMeters({
           sin(dLng / 2) *
           sin(dLng / 2);
   final double c = 2 * atan2(sqrt(a), sqrt(1 - a));
-  return earthRadiusMeters * c;
+  final double horizontal = earthRadiusMeters * c;
+  final double dAlt = alt2 - alt1;
+  return dAlt == 0.0
+      ? horizontal
+      : sqrt(horizontal * horizontal + dAlt * dAlt);
 }
 
 /// Counts enrolled students (excluding [teacherId]) who have no attendance

@@ -59,7 +59,11 @@ class GeolocatorLocationRepository implements LocationRepository {
           kind: LocationErrorKind.mocked,
         );
       }
-      return GeoPointData(lat: position.latitude, lng: position.longitude);
+      return GeoPointData(
+        lat: position.latitude,
+        lng: position.longitude,
+        altitude: position.altitude,
+      );
     } on LocationServiceDisabledException {
       throw const LocationException(
         'Location is turned off. Turn on device location and try again.',

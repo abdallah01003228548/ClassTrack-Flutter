@@ -173,6 +173,8 @@ class StudentViewModel extends ChangeNotifier {
         lng1: location.lng,
         lat2: session.teacherLat,
         lng2: session.teacherLng,
+        alt1: location.altitude,
+        alt2: session.teacherAlt,
       );
       final PunchDecision decision = decidePunch(
         distanceMeters: distance,

@@ -31,6 +31,7 @@ class AttendanceSession {
     required this.radiusMeters,
     required this.teacherLat,
     required this.teacherLng,
+    this.teacherAlt = 0.0,
     required this.startTime,
     required this.expiryTime,
     required this.isOpen,
@@ -50,6 +51,7 @@ class AttendanceSession {
   /// Teacher location captured when the session started.
   final double teacherLat;
   final double teacherLng;
+  final double teacherAlt;
 
   final DateTime startTime;
 
@@ -87,6 +89,7 @@ class AttendanceSession {
       'radius': radiusMeters,
       'latitude': teacherLat,
       'longitude': teacherLng,
+      'altitude': teacherAlt,
       'startTime': Timestamp.fromDate(startTime),
       'expiryTime': Timestamp.fromDate(expiryTime),
       'status': status,
@@ -115,6 +118,7 @@ class AttendanceSession {
           ((map['latitude'] ?? map['teacherLat']) as num?)?.toDouble() ?? 0,
       teacherLng:
           ((map['longitude'] ?? map['teacherLng']) as num?)?.toDouble() ?? 0,
+      teacherAlt: (map['altitude'] as num?)?.toDouble() ?? 0,
       startTime: _dateTime(map['startTime']),
       expiryTime: _dateTime(map['expiryTime']),
       isOpen: active,
