@@ -1,5 +1,8 @@
+import 'dart:typed_data';
+
 import 'package:classtrack/core/theme/app_theme.dart';
 import 'package:classtrack/core/utils/attendance_formatters.dart';
+import 'package:classtrack/core/utils/attendance_pdf_report.dart';
 import 'package:classtrack/core/widget/error_cards.dart';
 import 'package:classtrack/core/widget/metric_stat_card.dart';
 import 'package:classtrack/core/widget/state_card.dart';
@@ -10,7 +13,7 @@ import 'package:classtrack/feature/attendance/presentation/view/widget/history_r
 import 'package:classtrack/feature/attendance/presentation/view_model/teacher_view_model.dart';
 import 'package:classtrack/feature/classes/data/model/class_room_dto.dart';
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:printing/printing.dart';
 import 'package:provider/provider.dart';
 
 /// Teacher Session History & Attendance Reports screen (Week 4).
@@ -62,11 +65,17 @@ class _ClassHistoryReportScreenState extends State<ClassHistoryReportScreen> {
     });
   }
 
-  Future<void> _copyCsvReport() async {
-    await Clipboard.setData(ClipboardData(text: buildAttendanceCsv(_records)));
-    if (!mounted) return;
-    ScaffoldMessenger.of(context).showSnackBar(
-      const SnackBar(content: Text('CSV attendance report copied.')),
+  Future<void> _downloadPdfReport(List<AttendanceSession> sessions) async {
+    final Uint8List bytes = await buildClassAttendancePdf(
+      classRoom: widget.classRoom,
+      sessions: sessions,
+      records: _records,
+    );
+    final String safeName =
+        widget.classRoom.name.toLowerCase().replaceAll(RegExp(r'\s+'), '_');
+    await Printing.sharePdf(
+      bytes: bytes,
+      filename: '${safeName}_attendance_report.pdf',
     );
   }
 
@@ -130,13 +139,14 @@ class _ClassHistoryReportScreenState extends State<ClassHistoryReportScreen> {
               ),
               const SizedBox(height: 12),
               OutlinedButton.icon(
-                onPressed:
-                    _loadingReport || _records.isEmpty ? null : _copyCsvReport,
-                icon: const Icon(Icons.download_outlined),
+                onPressed: _loadingReport || _records.isEmpty
+                    ? null
+                    : () => _downloadPdfReport(sessions),
+                icon: const Icon(Icons.picture_as_pdf_outlined),
                 label: Text(
                   _loadingReport
                       ? 'Loading report...'
-                      : 'Copy CSV report (${_records.length} records)',
+                      : 'Download PDF report (${_records.length} records)',
                 ),
               ),
               if (_studentNames.isNotEmpty) ...<Widget>[
